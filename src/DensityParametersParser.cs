@@ -4,6 +4,7 @@
 using Landis.Core;
 using Landis.Library.HarvestManagement;
 using Landis.Library.SiteHarvest;
+using Landis.Library.Succession;
 using Landis.Utilities;
 using System;
 using System.Collections.Generic;
@@ -24,7 +25,7 @@ namespace Landis.Library.DensityHarvest
     ///     CohortsRemoved      SpeciesList       &lt;&lt; or ClearCut (every cohort eligible)
     ///         PIPO   12.7-60                    &lt;&lt; DBH ranges in cm, or All
     ///         ABCO   All
-    ///     Plant               PIPO
+    ///     Plant               PIPO(300)        &lt;&lt; optional: species, each with trees per site in parentheses (or none)
     /// </code>
     /// </summary>
     public class DensityParametersParser
@@ -182,6 +183,78 @@ namespace Landis.Library.DensityHarvest
                 return new DbhRange(min, max);
             }
             throw NewParseException("\"{0}\" is not a DBH range (min-max, cm) or All", word);
+        }
+
+        //---------------------------------------------------------------------
+
+        /// <summary>
+        /// Reads the optional Plant line: species names, each optionally followed by the number
+        /// of trees to plant per site in parentheses, e.g. "Plant  PinuPond(300) AbieConc(150)".
+        /// The numbers go to Succession through Planting.SpeciesList (species to number). Either
+        /// every species has a number or none does; without numbers each planted species gets the
+        /// succession extension's default (Density Succession: one tree).
+        /// </summary>
+        protected override Planting.SpeciesList ReadPlanting()
+        {
+            InputVar<Dictionary<ISpecies, uint>> plant =
+                new InputVar<Dictionary<ISpecies, uint>>(Landis.Library.SiteHarvest.ParameterNames.Plant, ReadPlantingList);
+            if (!ReadOptionalVar(plant))
+                return null;
+            Dictionary<ISpecies, uint> numbers = plant.Value.Actual;
+            List<ISpecies> species = new List<ISpecies>(numbers.Keys);
+            if (plantingWithoutNumbers)
+                return new Planting.SpeciesList(species, speciesDataset);
+            return new Planting.SpeciesList(species, speciesDataset, numbers);
+        }
+
+        private bool plantingWithoutNumbers;
+
+        private InputValue<Dictionary<ISpecies, uint>> ReadPlantingList(StringReader currentLine, out int index)
+        {
+            TextReader.SkipWhitespace(currentLine);
+            index = currentLine.Index;
+            string text = currentLine.ReadToEnd().Trim();
+            if (text.Length == 0)
+                throw new InputValueException();  // missing value
+
+            Dictionary<ISpecies, uint> numbers = new Dictionary<ISpecies, uint>();
+            int withNumber = 0;
+            int i = 0;
+            while (i < text.Length)
+            {
+                while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
+                if (i >= text.Length) break;
+                int start = i;
+                while (i < text.Length && !char.IsWhiteSpace(text[i]) && text[i] != '(') i++;
+                string name = text.Substring(start, i - start);
+                if (name.Length == 0)
+                    throw new InputValueException(text, "Expected a species name before \"(\"");
+                ISpecies species = speciesDataset[name];
+                if (species == null)
+                    throw new InputValueException(name, "{0} is not a species name.", name);
+                if (numbers.ContainsKey(species))
+                    throw new InputValueException(name, "The species {0} appears more than once.", name);
+
+                uint number = 0;
+                int j = i;
+                while (j < text.Length && char.IsWhiteSpace(text[j])) j++;
+                if (j < text.Length && text[j] == '(')
+                {
+                    int close = text.IndexOf(')', j);
+                    if (close < 0)
+                        throw new InputValueException(text.Substring(j), "Missing \")\"");
+                    string word = text.Substring(j + 1, close - j - 1).Trim();
+                    if (!uint.TryParse(word, NumberStyles.None, CultureInfo.InvariantCulture, out number) || number == 0)
+                        throw new InputValueException(word, "\"{0}\" is not a whole number of trees greater than 0", word);
+                    withNumber++;
+                    i = close + 1;
+                }
+                numbers.Add(species, number);
+            }
+            if (withNumber > 0 && withNumber < numbers.Count)
+                throw new InputValueException(text, "Give a number of trees in parentheses for every species to plant, or for none.");
+            plantingWithoutNumbers = (withNumber == 0);
+            return new InputValue<Dictionary<ISpecies, uint>>(numbers, text);
         }
 
         //---------------------------------------------------------------------
