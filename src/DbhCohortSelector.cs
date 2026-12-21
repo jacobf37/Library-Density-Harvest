@@ -37,8 +37,8 @@ namespace Landis.Library.DensityHarvest
     /// every cohort (ClearCut). The cutter decides how many trees of them to take.
     /// </summary>
     /// <remarks>
-    /// It is an ICohortSelector only so the Harvest Management library can carry it; age-only
-    /// cohorts have no diameter, so its Harvest method marks nothing.
+    /// It is an ICohortSelector only so the Harvest Management library can carry it; Universal
+    /// cohort views carry no diameter here, so its Harvest method marks nothing.
     /// </remarks>
     public class DbhCohortSelector
         : ICohortSelector
@@ -87,8 +87,8 @@ namespace Landis.Library.DensityHarvest
             return false;
         }
 
-        void ICohortSelector.Harvest(Landis.Library.AgeOnlyCohorts.ISpeciesCohorts cohorts,
-                                     Landis.Library.AgeOnlyCohorts.ISpeciesCohortBoolArray isHarvested)
+        void ICohortSelector.Harvest(Landis.Library.UniversalCohorts.ISpeciesCohorts cohorts,
+                                     Landis.Library.UniversalCohorts.ISpeciesCohortBoolArray isHarvested)
         {
         }
     }
