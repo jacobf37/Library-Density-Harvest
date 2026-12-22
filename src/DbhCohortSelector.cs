@@ -48,6 +48,9 @@ namespace Landis.Library.DensityHarvest
         /// <summary>True when every cohort of every species is eligible (ClearCut).</summary>
         public bool AllCohorts { get; private set; }
 
+        /// <summary>DBH ranges for every species not listed (AllSpecies line), or null.</summary>
+        public List<DbhRange> OtherSpeciesRanges { get; private set; }
+
         public DbhCohortSelector(bool allCohorts)
         {
             AllCohorts = allCohorts;
@@ -65,20 +68,28 @@ namespace Landis.Library.DensityHarvest
             list.Add(range);
         }
 
+        /// <summary>Adds a DBH range for every species that has no line of its own.</summary>
+        public void AddOtherSpecies(DbhRange range)
+        {
+            if (OtherSpeciesRanges == null)
+                OtherSpeciesRanges = new List<DbhRange>();
+            OtherSpeciesRanges.Add(range);
+        }
+
         public IEnumerable<ISpecies> Species { get { return ranges.Keys; } }
 
         public IList<DbhRange> RangesFor(ISpecies species)
         {
             List<DbhRange> list;
-            return ranges.TryGetValue(species, out list) ? list : null;
+            return ranges.TryGetValue(species, out list) ? list : OtherSpeciesRanges;
         }
 
         public bool Selects(ICohort cohort)
         {
             if (AllCohorts)
                 return true;
-            List<DbhRange> list;
-            if (!ranges.TryGetValue(cohort.Species, out list))
+            IList<DbhRange> list = RangesFor(cohort.Species);
+            if (list == null)
                 return false;
             float d = cohort.Diameter;
             foreach (DbhRange r in list)

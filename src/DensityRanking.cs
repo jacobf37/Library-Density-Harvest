@@ -1,6 +1,7 @@
 // Density Harvest library for LANDIS-II: stand rankings and requirements by density.
 
 using Landis.Library.HarvestManagement;
+using System.Collections.Generic;
 
 namespace Landis.Library.DensityHarvest
 {
@@ -20,7 +21,7 @@ namespace Landis.Library.DensityHarvest
 
         protected override double ComputeRank(Stand stand, int i)
         {
-            return DensityMetrics.Stand(stand)[Metric];
+            return ForestTypes.StandValue(stand, DensityMetrics.Stand(stand), Metric);
         }
     }
 
@@ -46,8 +47,33 @@ namespace Landis.Library.DensityHarvest
 
         bool IRequirement.MetBy(Stand stand)
         {
-            double value = DensityMetrics.Stand(stand)[Metric];
+            double value = ForestTypes.StandValue(stand, DensityMetrics.Stand(stand), Metric);
             return IsMinimum ? value >= Limit : value <= Limit;
+        }
+    }
+
+    //-------------------------------------------------------------------------
+
+    /// <summary>
+    /// A stand is eligible if it reaches at least one of several minimums (MinimumRule Any).
+    /// </summary>
+    public class AnyMinimumRequirement
+        : IRequirement
+    {
+        private readonly List<KeyValuePair<DensityMetric, double>> minimums;
+
+        public AnyMinimumRequirement(List<KeyValuePair<DensityMetric, double>> minimums)
+        {
+            this.minimums = minimums;
+        }
+
+        bool IRequirement.MetBy(Stand stand)
+        {
+            DensityStats stats = DensityMetrics.Stand(stand);
+            foreach (KeyValuePair<DensityMetric, double> minimum in minimums)
+                if (ForestTypes.StandValue(stand, stats, minimum.Key) >= minimum.Value)
+                    return true;
+            return false;
         }
     }
 }

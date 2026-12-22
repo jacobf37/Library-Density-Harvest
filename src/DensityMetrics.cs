@@ -107,6 +107,23 @@ namespace Landis.Library.DensityHarvest
             return BasalAreaPerCm2 * d * d * trees;
         }
 
+        /// <summary>
+        /// What some trees of a cohort add to a metric, summed over the cell (m2, or the per
+        /// hectare value times the cell's hectares). Basal area, SDI and RelativeDensity only.
+        /// </summary>
+        public static double CohortAmount(ICohort cohort, int trees, DensityMetric metric)
+        {
+            if (metric == DensityMetric.BasalArea)
+                return CohortBasalArea(cohort, trees);
+            if (!CountsTowardDensity(cohort))
+                return 0;
+            if (metric == DensityMetric.SDI)
+                return trees * Math.Pow(cohort.Diameter / 25.4, 1.605);
+            if (metric == DensityMetric.RelativeDensity)
+                return Landis.Library.DensityCohorts.SiteVars.CohortRD(cohort, trees) * CellHectares;
+            throw new ArgumentException("No cohort amount for " + metric);
+        }
+
         /// <summary>Sums of a site's cohorts, per cell (divide by area later).</summary>
         private static void AddSite(ref DensityStats sums, ActiveSite site, float minDbh)
         {

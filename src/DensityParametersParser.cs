@@ -18,13 +18,20 @@ namespace Landis.Library.DensityHarvest
     /// Prescription   ThinFromBelow
     ///     StandRanking        BasalArea         &lt;&lt; or RelativeDensity (Stocking), QMD, SDI, TreesPerHectare, or any Base Harvest ranking
     ///     MinimumBasalArea    30                &lt;&lt; optional: MinimumBasalArea, MinimumRelativeDensity, MinimumQMD, MaximumQMD, MinimumSDI
+    ///     MinimumRule         Any               &lt;&lt; optional: Any (one minimum is enough) or All (default)
+    ///     MaximumOpening      8.1               &lt;&lt; optional: hectares; skip a stand that would make a larger opening
+    ///     OpeningYears        10                &lt;&lt; required with MaximumOpening: cuts younger than this count as open
     ///     SiteSelection       Complete
-    ///     ResidualBasalArea   20                &lt;&lt; m2/ha, stand level (default 0)
+    ///     ResidualBasalArea   20                &lt;&lt; m2/ha, stand level (default 0 if no residual is given)
+    ///     ResidualRelativeDensity 0.25          &lt;&lt; optional: share of MaxSDI
+    ///     ResidualSDI         544               &lt;&lt; optional: trees/ha at 25.4 cm; with several residuals, every one is met
     ///     RemovalOrder        FromSmallest      &lt;&lt; FromLargest (default) | FromSmallest | Proportional
+    ///     CutLast             PinuPond PinuJeff &lt;&lt; optional: species cut only if the others do not meet the residual
     ///     SlashFraction       0.5               &lt;&lt; optional, 0-1, default 0 (all slash removed)
     ///     CohortsRemoved      SpeciesList       &lt;&lt; or ClearCut (every cohort eligible)
     ///         PIPO   12.7-60                    &lt;&lt; DBH ranges in cm, or All
     ///         ABCO   All
+    ///         AllSpecies 0-30                   &lt;&lt; optional: any species without its own line
     ///     Plant               PIPO(300)        &lt;&lt; optional: species, each with trees per site in parentheses (or none)
     /// </code>
     /// </summary>
@@ -43,6 +50,81 @@ namespace Landis.Library.DensityHarvest
 
         //---------------------------------------------------------------------
 
+        /// <summary>
+        /// Reads the optional ForestTypes table, which gives MaxSDI by forest type for the relative
+        /// densities in prescriptions (rankings, minimums and residuals). Nothing else in the model
+        /// uses it.
+        /// <code>
+        /// ForestTypes
+        /// >> Type               MaxSDI    Share of basal area and species, or Other
+        ///    PineMixedConifer   902       50%   PinuPond PinuJeff PinuLamb
+        ///    RedFir             Species   50%   AbieMagn         &lt;&lt; keep the species MaxSDI values
+        ///    XericMixedConifer  1112      Other
+        /// </code>
+        /// A stand gets the first type whose species have more than that share of its basal area,
+        /// else the Other type (last line, optional), else the species values.
+        /// </summary>
+        protected override void ReadParametersBeforePrescriptions()
+        {
+            ForestTypes.Clear();
+            if (AtEndOfInput || CurrentName != "ForestTypes")
+                return;
+            ReadName("ForestTypes");
+            List<ForestType> types = new List<ForestType>();
+            while (!AtEndOfInput && CurrentName != "Prescription")
+            {
+                string[] words = CurrentLine.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                if (types.Count > 0 && types[types.Count - 1].IsOther)
+                    throw NewParseException("The Other forest type must be the last one");
+                if (words.Length < 3)
+                    throw NewParseException("Expected a forest type name, MaxSDI (or Species), and a share with species names (or Other)");
+                foreach (ForestType t in types)
+                    if (t.Name == words[0])
+                        throw NewParseException("Forest type {0} is listed twice", words[0]);
+
+                double? maxSDI = null;
+                double number;
+                if (words[1] != "Species")
+                {
+                    if (!double.TryParse(words[1], NumberStyles.Float, CultureInfo.InvariantCulture, out number) || !(number > 0))
+                        throw NewParseException("\"{0}\" is not a MaxSDI greater than 0 or the word Species", words[1]);
+                    maxSDI = number;
+                }
+
+                if (words[2] == "Other")
+                {
+                    if (words.Length > 3)
+                        throw NewParseException("No species names after Other");
+                    types.Add(new ForestType(words[0], maxSDI, 0, null));
+                }
+                else
+                {
+                    if (!words[2].EndsWith("%")
+                        || !double.TryParse(words[2].TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out number)
+                        || !(number >= 0 && number < 100))
+                        throw NewParseException("\"{0}\" is not a share of basal area (0% to below 100%) or the word Other", words[2]);
+                    HashSet<ISpecies> list = new HashSet<ISpecies>();
+                    for (int i = 3; i < words.Length; i++)
+                    {
+                        ISpecies species = speciesDataset[words[i]];
+                        if (species == null)
+                            throw NewParseException("\"{0}\" is not a species name", words[i]);
+                        if (!list.Add(species))
+                            throw NewParseException("{0} appears more than once", words[i]);
+                    }
+                    if (list.Count == 0)
+                        throw NewParseException("No species names for forest type {0}", words[0]);
+                    types.Add(new ForestType(words[0], maxSDI, number / 100, list));
+                }
+                GetNextLine();
+            }
+            if (types.Count == 0)
+                throw NewParseException("Expected at least one forest type after ForestTypes");
+            ForestTypes.Set(types);
+        }
+
+        //---------------------------------------------------------------------
+
         protected override IStandRankingMethod CreateRankingMethod(string name)
         {
             DensityMetric metric;
@@ -55,22 +137,64 @@ namespace Landis.Library.DensityHarvest
 
         protected override void ReadAdditionalRankingRequirements(IStandRankingMethod rankingMethod)
         {
-            ReadRequirement(rankingMethod, "MinimumBasalArea", DensityMetric.BasalArea, true);
-            ReadRequirement(rankingMethod, "MinimumRelativeDensity", DensityMetric.RelativeDensity, true);
-            ReadRequirement(rankingMethod, "MinimumQMD", DensityMetric.QMD, true);
-            ReadRequirement(rankingMethod, "MaximumQMD", DensityMetric.QMD, false);
-            ReadRequirement(rankingMethod, "MinimumSDI", DensityMetric.SDI, true);
+            List<KeyValuePair<DensityMetric, double>> minimums = new List<KeyValuePair<DensityMetric, double>>();
+            ReadMinimum(minimums, "MinimumBasalArea", DensityMetric.BasalArea);
+            ReadMinimum(minimums, "MinimumRelativeDensity", DensityMetric.RelativeDensity);
+            ReadMinimum(minimums, "MinimumQMD", DensityMetric.QMD);
+            double? maximumQMD = ReadNonNegative("MaximumQMD");
+            ReadMinimum(minimums, "MinimumSDI", DensityMetric.SDI);
+
+            bool any = false;
+            InputVar<string> rule = new InputVar<string>("MinimumRule");
+            if (ReadOptionalVar(rule))
+            {
+                if (rule.Value.Actual != "Any" && rule.Value.Actual != "All")
+                    throw new InputValueException(rule.Value.String,
+                                                  rule.Value.String + " is not a minimum rule",
+                                                  new MultiLineText("Valid values: Any, All"));
+                if (minimums.Count < 2)
+                    throw new InputValueException(rule.Value.String, "MinimumRule needs at least two density minimums above it");
+                any = rule.Value.Actual == "Any";
+            }
+            if (any)
+                rankingMethod.AddRequirement(new AnyMinimumRequirement(minimums));
+            else
+                foreach (KeyValuePair<DensityMetric, double> minimum in minimums)
+                    rankingMethod.AddRequirement(new DensityRequirement(minimum.Key, minimum.Value, true));
+            if (maximumQMD.HasValue)
+                rankingMethod.AddRequirement(new DensityRequirement(DensityMetric.QMD, maximumQMD.Value, false));
+
+            InputVar<double> opening = new InputVar<double>("MaximumOpening");
+            if (ReadOptionalVar(opening))
+            {
+                if (opening.Value.Actual < Model.Core.CellArea)
+                    throw new InputValueException(opening.Value.String,
+                                                  "MaximumOpening ({0} ha) is smaller than one cell ({1} ha), so nothing could be cut",
+                                                  opening.Value.String, Model.Core.CellArea);
+                InputVar<int> years = new InputVar<int>("OpeningYears");
+                ReadVar(years);
+                if (years.Value.Actual < 1)
+                    throw new InputValueException(years.Value.String, "OpeningYears must be 1 or more");
+                rankingMethod.AddRequirement(new MaximumOpening(opening.Value.Actual, years.Value.Actual));
+            }
         }
 
-        private void ReadRequirement(IStandRankingMethod rankingMethod, string name, DensityMetric metric, bool isMinimum)
+        private void ReadMinimum(List<KeyValuePair<DensityMetric, double>> minimums, string name, DensityMetric metric)
+        {
+            double? value = ReadNonNegative(name);
+            if (value.HasValue)
+                minimums.Add(new KeyValuePair<DensityMetric, double>(metric, value.Value));
+        }
+
+        /// <summary>Reads an optional number, 0 or more; null if the keyword is not there.</summary>
+        private double? ReadNonNegative(string name)
         {
             InputVar<double> v = new InputVar<double>(name);
-            if (ReadOptionalVar(v))
-            {
-                if (v.Value.Actual < 0)
-                    throw new InputValueException(v.Value.String, "{0} must be 0 or more", name);
-                rankingMethod.AddRequirement(new DensityRequirement(metric, v.Value.Actual, isMinimum));
-            }
+            if (!ReadOptionalVar(v))
+                return null;
+            if (v.Value.Actual < 0)
+                throw new InputValueException(v.Value.String, "{0} must be 0 or more", name);
+            return v.Value.Actual;
         }
 
         //---------------------------------------------------------------------
@@ -79,13 +203,9 @@ namespace Landis.Library.DensityHarvest
         {
             DensityCuttingParameters p = new DensityCuttingParameters();
 
-            InputVar<double> residual = new InputVar<double>("ResidualBasalArea");
-            if (ReadOptionalVar(residual))
-            {
-                if (residual.Value.Actual < 0)
-                    throw new InputValueException(residual.Value.String, "ResidualBasalArea must be 0 or more (m2/ha)");
-                p.ResidualBasalArea = residual.Value.Actual;
-            }
+            p.ResidualBasalArea = ReadNonNegative("ResidualBasalArea");
+            p.ResidualRelativeDensity = ReadNonNegative("ResidualRelativeDensity");
+            p.ResidualSDI = ReadNonNegative("ResidualSDI");
 
             InputVar<string> order = new InputVar<string>("RemovalOrder");
             if (ReadOptionalVar(order))
@@ -97,6 +217,10 @@ namespace Landis.Library.DensityHarvest
                                                   new MultiLineText("Valid values: FromLargest, FromSmallest, Proportional"));
                 p.Order = o;
             }
+
+            InputVar<List<ISpecies>> cutLast = new InputVar<List<ISpecies>>("CutLast", ReadSpeciesNames);
+            if (ReadOptionalVar(cutLast))
+                p.CutLast = new HashSet<ISpecies>(cutLast.Value.Actual);
 
             InputVar<double> slash = new InputVar<double>("SlashFraction");
             if (ReadOptionalVar(slash))
@@ -110,6 +234,28 @@ namespace Landis.Library.DensityHarvest
                 additionalCutting = p;
             else
                 cutting = p;
+        }
+
+        //---------------------------------------------------------------------
+
+        private InputValue<List<ISpecies>> ReadSpeciesNames(StringReader currentLine, out int index)
+        {
+            TextReader.SkipWhitespace(currentLine);
+            index = currentLine.Index;
+            string text = currentLine.ReadToEnd().Trim();
+            if (text.Length == 0)
+                throw new InputValueException();  // missing value
+            List<ISpecies> list = new List<ISpecies>();
+            foreach (string name in text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                ISpecies species = speciesDataset[name];
+                if (species == null)
+                    throw new InputValueException(name, "{0} is not a species name.", name);
+                if (list.Contains(species))
+                    throw new InputValueException(name, "The species {0} appears more than once.", name);
+                list.Add(species);
+            }
+            return new InputValue<List<ISpecies>>(list, text);
         }
 
         //---------------------------------------------------------------------
@@ -141,8 +287,9 @@ namespace Landis.Library.DensityHarvest
                 StringReader line = new StringReader(CurrentLine);
                 TextReader.SkipWhitespace(line);
                 string name = TextReader.ReadWord(line);
-                ISpecies species = speciesDataset[name];
-                if (species == null)
+                bool otherSpecies = name == "AllSpecies";
+                ISpecies species = otherSpecies ? null : speciesDataset[name];
+                if (species == null && !otherSpecies)
                     throw NewParseException("\"{0}\" is not a species name", name);
                 int previous;
                 if (speciesLines.TryGetValue(name, out previous))
@@ -156,7 +303,10 @@ namespace Landis.Library.DensityHarvest
                     string word = TextReader.ReadWord(line);
                     if (word == "")
                         break;
-                    selector.Add(species, ParseDbhRange(word));
+                    if (otherSpecies)
+                        selector.AddOtherSpecies(ParseDbhRange(word));
+                    else
+                        selector.Add(species, ParseDbhRange(word));
                     count++;
                 }
                 if (count == 0)

@@ -17,13 +17,17 @@ namespace Landis.Library.DensityHarvest
         public int Stand;
         public double Hectares;
         public RemovalOrder Order;
-        public double ResidualTarget;      // m2/ha
+        public double? ResidualTarget;     // m2/ha, null if the prescription has no basal area residual
+        public double? ResidualSDI;        // trees/ha at 25.4 cm, or null
+        public double? ResidualRD;         // share of MaxSDI, or null
+        public string ForestType;          // before cutting; empty without a ForestTypes table
+        public double? ForestTypeMaxSDI;   // null if the type uses the species MaxSDI values
         public double SlashFraction;
         public DensityStats Before;
         public DensityStats After;
         public DensityStats Before1in;   // trees >= 2.54 cm DBH (stocking charts)
         public DensityStats After1in;
-        public double TargetRemoval;       // m2/ha
+        public double? TargetRemoval;      // m2/ha, null if no basal area residual
         public double Removed;             // m2/ha
         public int TreesRemoved;           // trees, whole stand
         public double SlashAdded;          // g/m2 summed over cut cells
@@ -51,7 +55,7 @@ namespace Landis.Library.DensityHarvest
                              "BA_before,TPH_before,QMD_before,SDI_before,RD_before," +
                              "BA_after,TPH_after,QMD_after,SDI_after,RD_after," +
                              "BA_target_removal,BA_removed,Trees_removed,Slash_gm2," +
-                             "BA1_before,TPH1_before,QMD1_before,BA1_after,TPH1_after,QMD1_after,BA_removed_by_species");
+                             "BA1_before,TPH1_before,QMD1_before,BA1_after,TPH1_after,QMD1_after,BA_removed_by_species,ResidualSDI,ResidualRD,ForestType,ForestTypeMaxSDI,RDtype_before,RDtype_after");
         }
 
         public static void Record(StandHarvestRecord r)
@@ -65,13 +69,15 @@ namespace Landis.Library.DensityHarvest
                 "{7:0.###},{8:0.#},{9:0.##},{10:0.#},{11:0.####}," +
                 "{12:0.###},{13:0.#},{14:0.##},{15:0.#},{16:0.####}," +
                 "{17:0.###},{18:0.###},{19},{20:0.#}," +
-                "{22:0.###},{23:0.#},{24:0.##},{25:0.###},{26:0.#},{27:0.##},{21}",
+                "{22:0.###},{23:0.#},{24:0.##},{25:0.###},{26:0.#},{27:0.##},{21},{28:0.###},{29:0.####},{30},{31:0.#},{32:0.####},{33:0.####}",
                 r.Time, r.Prescription, r.Stand, r.Hectares, r.Order, r.ResidualTarget, r.SlashFraction,
                 r.Before.BasalArea, r.Before.TreesPerHectare, r.Before.QMD, r.Before.SDI, r.Before.RelativeDensity,
                 r.After.BasalArea, r.After.TreesPerHectare, r.After.QMD, r.After.SDI, r.After.RelativeDensity,
                 r.TargetRemoval, r.Removed, r.TreesRemoved, r.SlashAdded, bySpecies,
                 r.Before1in.BasalArea, r.Before1in.TreesPerHectare, r.Before1in.QMD,
-                r.After1in.BasalArea, r.After1in.TreesPerHectare, r.After1in.QMD));
+                r.After1in.BasalArea, r.After1in.TreesPerHectare, r.After1in.QMD,
+                r.ResidualSDI, r.ResidualRD, r.ForestType, r.ForestTypeMaxSDI,
+                r.Before.SDI / r.ForestTypeMaxSDI, r.After.SDI / r.ForestTypeMaxSDI));
             writer.Flush();
         }
 
