@@ -5,6 +5,7 @@ using Landis.Core;
 using Landis.Library.DensityCohorts;
 using Landis.Library.HarvestManagement;
 using Landis.Library.SiteHarvest;
+using Landis.Library.Succession;
 using Landis.SpatialModeling;
 using System;
 using System.Collections.Generic;
@@ -39,6 +40,11 @@ namespace Landis.Library.DensityHarvest
         public double SlashFraction = 0;
         /// <summary>Species cut only when the others cannot meet the residual (may be empty).</summary>
         public HashSet<ISpecies> CutLast = new HashSet<ISpecies>();
+        /// <summary>
+        /// Species kept from establishing on the prescription's sites in the timestep of the
+        /// harvest, or null.
+        /// </summary>
+        public Planting.SpeciesList Herbicide = null;
 
         /// <summary>
         /// The residuals to meet, all of them. With none given, the residual is no basal area.
@@ -258,6 +264,10 @@ namespace Landis.Library.DensityHarvest
             CurrentSite = site;
             this.cohortCounts = cohortCounts;
             cohortCounts.Reset();
+
+            //  Like planting, on every site of the prescription, even if nothing is cut there
+            if (parameters.Herbicide != null)
+                Reproduction.PreventEstablishment(parameters.Herbicide, site);
 
             bool alone = siteTargets == null || !siteTargets.ContainsKey(site.Location);
             if (alone)
