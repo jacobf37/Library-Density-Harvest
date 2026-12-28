@@ -34,6 +34,7 @@ namespace Landis.Library.DensityHarvest
     ///         ABCO   All
     ///         AllSpecies 0-30                   &lt;&lt; optional: any species without its own line
     ///     Plant               PIPO(300)        &lt;&lt; optional: species, each with trees per site in parentheses (or none)
+    ///     Herbicide           ABCO CADE27      &lt;&lt; optional: seedlings to kill; these species cannot establish in the timestep of the harvest
     /// </code>
     /// </summary>
     public class DensityParametersParser
@@ -43,6 +44,7 @@ namespace Landis.Library.DensityHarvest
         private DensityCuttingParameters cutting;
         private DensityCuttingParameters additionalCutting;
         private RemovedBasalAreaRequirement removedRequirement;   // of the prescription being read, or null
+        private DensityCuttingParameters latestCutting;     // of the two above, the one read last
 
         public DensityParametersParser(string extensionName, ISpeciesDataset speciesDataset)
             : base(extensionName, speciesDataset)
@@ -241,6 +243,7 @@ namespace Landis.Library.DensityHarvest
                 additionalCutting = p;
             else
                 cutting = p;
+            latestCutting = p;
         }
 
         //---------------------------------------------------------------------
@@ -280,7 +283,7 @@ namespace Landis.Library.DensityHarvest
                                               cohortSelection.Value.String + " is not a valid cohort selection",
                                               new MultiLineText("Valid values: ClearCut or SpeciesList"));
 
-            List<string> namesThatFollow = new List<string> { "Plant", "Prescription", "HarvestImplementations" };
+            List<string> namesThatFollow = new List<string> { "Plant", "Herbicide", "Prescription", "HarvestImplementations" };
             if (!forSingleRepeat)
             {
                 namesThatFollow.Add("SingleRepeat");
@@ -350,18 +353,49 @@ namespace Landis.Library.DensityHarvest
         /// The numbers go to Succession through Planting.SpeciesList (species to number). Either
         /// every species has a number or none does; without numbers each planted species gets the
         /// succession extension's default (Density Succession: one tree).
+        /// Also reads the optional Herbicide line, before or after Plant (see ReadHerbicide).
         /// </summary>
         protected override Planting.SpeciesList ReadPlanting()
         {
+            List<ISpecies> herbicide = ReadHerbicide();
+            Dictionary<ISpecies, uint> numbers = ReadPlantingNumbers();
+            if (herbicide == null)
+                herbicide = ReadHerbicide();
+
+            if (herbicide != null)
+            {
+                foreach (ISpecies species in herbicide)
+                    if (numbers != null && numbers.ContainsKey(species))
+                        throw new InputValueException(species.Name,
+                                                      "{0} is in both Plant and Herbicide of the same harvest", species.Name);
+                latestCutting.Herbicide = herbicide;
+            }
+
+            if (numbers == null)
+                return null;
+            List<ISpecies> planted = new List<ISpecies>(numbers.Keys);
+            if (plantingWithoutNumbers)
+                return new Planting.SpeciesList(planted, speciesDataset);
+            return new Planting.SpeciesList(planted, speciesDataset, numbers);
+        }
+
+        /// <summary>
+        /// Reads the optional Herbicide line: species names, e.g. "Herbicide  AcerRubr FaguGran".
+        /// None of them can establish (by seed, resprouting or serotiny) on the prescription's
+        /// sites in the timestep of the harvest, and their seedlings already there are killed (with
+        /// seedling cohorts on). Trees are not affected. Null if the line is not there.
+        /// </summary>
+        private List<ISpecies> ReadHerbicide()
+        {
+            InputVar<List<ISpecies>> herbicide = new InputVar<List<ISpecies>>("Herbicide", ReadSpeciesNames);
+            return ReadOptionalVar(herbicide) ? herbicide.Value.Actual : null;
+        }
+
+        private Dictionary<ISpecies, uint> ReadPlantingNumbers()
+        {
             InputVar<Dictionary<ISpecies, uint>> plant =
                 new InputVar<Dictionary<ISpecies, uint>>(Landis.Library.SiteHarvest.ParameterNames.Plant, ReadPlantingList);
-            if (!ReadOptionalVar(plant))
-                return null;
-            Dictionary<ISpecies, uint> numbers = plant.Value.Actual;
-            List<ISpecies> species = new List<ISpecies>(numbers.Keys);
-            if (plantingWithoutNumbers)
-                return new Planting.SpeciesList(species, speciesDataset);
-            return new Planting.SpeciesList(species, speciesDataset, numbers);
+            return ReadOptionalVar(plant) ? plant.Value.Actual : null;
         }
 
         private bool plantingWithoutNumbers;
