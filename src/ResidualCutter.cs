@@ -41,10 +41,10 @@ namespace Landis.Library.DensityHarvest
         /// <summary>Species cut only when the others cannot meet the residual (may be empty).</summary>
         public HashSet<ISpecies> CutLast = new HashSet<ISpecies>();
         /// <summary>
-        /// Species kept from establishing on the prescription's sites in the timestep of the
-        /// harvest, or null.
+        /// Species whose seedlings are killed on the prescription's sites and that cannot
+        /// establish there in the timestep of the harvest, or null.
         /// </summary>
-        public Planting.SpeciesList Herbicide = null;
+        public List<ISpecies> Herbicide = null;
 
         /// <summary>
         /// The residuals to meet, all of them. With none given, the residual is no basal area.
@@ -258,6 +258,21 @@ namespace Landis.Library.DensityHarvest
 
         //---------------------------------------------------------------------
 
+        /// <summary>
+        /// Kills every seedling of the Herbicide species at a site and keeps them from
+        /// establishing there this timestep.
+        /// </summary>
+        private void ApplyHerbicide(ActiveSite site)
+        {
+            SiteCohorts siteCohorts = DensityMetrics.SiteCohorts(site);
+            if (siteCohorts != null)
+                foreach (ISpecies species in parameters.Herbicide)
+                    siteCohorts.KillSeedlings(species);
+            Reproduction.PreventEstablishment(new Planting.SpeciesList(parameters.Herbicide, Model.Core.Species), site);
+        }
+
+        //---------------------------------------------------------------------
+
         /// <summary>Cuts a site toward its share of the stand's removal.</summary>
         public void Cut(ActiveSite site, CohortCounts cohortCounts)
         {
@@ -267,7 +282,7 @@ namespace Landis.Library.DensityHarvest
 
             //  Like planting, on every site of the prescription, even if nothing is cut there
             if (parameters.Herbicide != null)
-                Reproduction.PreventEstablishment(parameters.Herbicide, site);
+                ApplyHerbicide(site);
 
             bool alone = siteTargets == null || !siteTargets.ContainsKey(site.Location);
             if (alone)

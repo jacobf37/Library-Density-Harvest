@@ -33,7 +33,7 @@ namespace Landis.Library.DensityHarvest
     ///         ABCO   All
     ///         AllSpecies 0-30                   &lt;&lt; optional: any species without its own line
     ///     Plant               PIPO(300)        &lt;&lt; optional: species, each with trees per site in parentheses (or none)
-    ///     Herbicide           ABCO CADE27      &lt;&lt; optional: species that cannot establish in the timestep of the harvest
+    ///     Herbicide           ABCO CADE27      &lt;&lt; optional: seedlings to kill; these species cannot establish in the timestep of the harvest
     /// </code>
     /// </summary>
     public class DensityParametersParser
@@ -361,7 +361,7 @@ namespace Landis.Library.DensityHarvest
                     if (numbers != null && numbers.ContainsKey(species))
                         throw new InputValueException(species.Name,
                                                       "{0} is in both Plant and Herbicide of the same harvest", species.Name);
-                latestCutting.Herbicide = new Planting.SpeciesList(herbicide, speciesDataset);
+                latestCutting.Herbicide = herbicide;
             }
 
             if (numbers == null)
@@ -375,8 +375,8 @@ namespace Landis.Library.DensityHarvest
         /// <summary>
         /// Reads the optional Herbicide line: species names, e.g. "Herbicide  AcerRubr FaguGran".
         /// None of them can establish (by seed, resprouting or serotiny) on the prescription's
-        /// sites in the timestep of the harvest. Trees and seedlings already there are not
-        /// affected. Null if the line is not there.
+        /// sites in the timestep of the harvest, and their seedlings already there are killed (with
+        /// seedling cohorts on). Trees are not affected. Null if the line is not there.
         /// </summary>
         private List<ISpecies> ReadHerbicide()
         {
