@@ -55,6 +55,32 @@ namespace Landis.Library.DensityHarvest
     //-------------------------------------------------------------------------
 
     /// <summary>
+    /// A stand is eligible only if the prescription would cut at least some basal area from it
+    /// (MinimumRemovedBasalArea, m2/ha), given its CohortsRemoved list and residuals, were every
+    /// site in the stand cut. Without it, a prescription that takes only small trees keeps coming
+    /// back to stands that have none left.
+    /// </summary>
+    public class RemovedBasalAreaRequirement
+        : IRequirement
+    {
+        public double Limit { get; private set; }
+        /// <summary>The prescription's cutter, set once its cutting parameters have been read.</summary>
+        public DensityCohortCutter Cutter { get; set; }
+
+        public RemovedBasalAreaRequirement(double limit)
+        {
+            Limit = limit;
+        }
+
+        bool IRequirement.MetBy(Stand stand)
+        {
+            return Cutter.PlannedBasalArea(stand) >= Limit;
+        }
+    }
+
+    //-------------------------------------------------------------------------
+
+    /// <summary>
     /// A stand is eligible if it reaches at least one of several minimums (MinimumRule Any).
     /// </summary>
     public class AnyMinimumRequirement

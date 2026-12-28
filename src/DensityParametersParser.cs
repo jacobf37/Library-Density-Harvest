@@ -19,6 +19,7 @@ namespace Landis.Library.DensityHarvest
     ///     StandRanking        BasalArea         &lt;&lt; or RelativeDensity (Stocking), QMD, SDI, TreesPerHectare, or any Base Harvest ranking
     ///     MinimumBasalArea    30                &lt;&lt; optional: MinimumBasalArea, MinimumRelativeDensity, MinimumQMD, MaximumQMD, MinimumSDI
     ///     MinimumRule         Any               &lt;&lt; optional: Any (one minimum is enough) or All (default)
+    ///     MinimumRemovedBasalArea 2             &lt;&lt; optional: m2/ha the prescription would have to cut, always required (not part of MinimumRule)
     ///     MaximumOpening      8.1               &lt;&lt; optional: hectares; skip a stand that would make a larger opening
     ///     OpeningYears        10                &lt;&lt; required with MaximumOpening: cuts younger than this count as open
     ///     SiteSelection       Complete
@@ -41,6 +42,7 @@ namespace Landis.Library.DensityHarvest
         private readonly ISpeciesDataset speciesDataset;
         private DensityCuttingParameters cutting;
         private DensityCuttingParameters additionalCutting;
+        private RemovedBasalAreaRequirement removedRequirement;   // of the prescription being read, or null
 
         public DensityParametersParser(string extensionName, ISpeciesDataset speciesDataset)
             : base(extensionName, speciesDataset)
@@ -163,6 +165,11 @@ namespace Landis.Library.DensityHarvest
                     rankingMethod.AddRequirement(new DensityRequirement(minimum.Key, minimum.Value, true));
             if (maximumQMD.HasValue)
                 rankingMethod.AddRequirement(new DensityRequirement(DensityMetric.QMD, maximumQMD.Value, false));
+
+            double? minimumRemoved = ReadNonNegative("MinimumRemovedBasalArea");
+            removedRequirement = minimumRemoved.HasValue ? new RemovedBasalAreaRequirement(minimumRemoved.Value) : null;
+            if (removedRequirement != null)
+                rankingMethod.AddRequirement(removedRequirement);
 
             InputVar<double> opening = new InputVar<double>("MaximumOpening");
             if (ReadOptionalVar(opening))
@@ -411,9 +418,12 @@ namespace Landis.Library.DensityHarvest
 
         protected override ICohortCutter CreateCohortCutter(ICohortSelector cohortSelector)
         {
-            return new DensityCohortCutter((DbhCohortSelector)cohortSelector,
-                                           cutting ?? new DensityCuttingParameters(),
-                                           HarvestExtensionMain.ExtType);
+            DensityCohortCutter cutter = new DensityCohortCutter((DbhCohortSelector)cohortSelector,
+                                                                 cutting ?? new DensityCuttingParameters(),
+                                                                 HarvestExtensionMain.ExtType);
+            if (removedRequirement != null)
+                removedRequirement.Cutter = cutter;
+            return cutter;
         }
 
         protected override ICohortCutter CreateAdditionalCohortCutter(ICohortSelector cohortSelector)

@@ -352,6 +352,34 @@ namespace Landis.Library.DensityHarvest
 
         //---------------------------------------------------------------------
 
+        /// <summary>
+        /// Basal area (m2/ha of the stand's active area) this cutter would remove if every active
+        /// site in the stand were cut now. Changes no cohorts.
+        /// </summary>
+        public double PlannedBasalArea(Stand stand)
+        {
+            if (!(stand.ActiveArea > 0))
+                return 0;
+            List<ActiveSite> sites = new List<ActiveSite>(stand);
+            SetTargets(DensityMetrics.Stand(stand), stand.ActiveArea, sites, sites);
+            double total = 0;
+            foreach (ActiveSite site in sites)
+            {
+                foreach (KeyValuePair<Cohort, int> cut in PlanCuts(EligibleCohorts(site, false), residuals,
+                                                                   siteTargets[site.Location], parameters.Order))
+                    total += DensityMetrics.CohortBasalArea(cut.Key, cut.Value);
+                if (parameters.CutLast.Count > 0)
+                    foreach (KeyValuePair<Cohort, int> cut in PlanCuts(EligibleCohorts(site, true), residuals,
+                                                                       siteTargetsLast[site.Location], parameters.Order))
+                        total += DensityMetrics.CohortBasalArea(cut.Key, cut.Value);
+            }
+            siteTargets = null;
+            siteTargetsLast = null;
+            return total / stand.ActiveArea;
+        }
+
+        //---------------------------------------------------------------------
+
         /// <summary>Trees to remove from a cohort at the current site.</summary>
         int Landis.Library.DensityCohorts.IDisturbance.ReduceOrKillMarkedCohort(Landis.Library.DensityCohorts.ICohort cohort)
         {
