@@ -1,6 +1,7 @@
 // Density Harvest library for LANDIS-II: a log of stand density before and after each harvest.
 
 using Landis.Core;
+using Landis.Library.DensityCohorts;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -31,6 +32,8 @@ namespace Landis.Library.DensityHarvest
         public double Removed;             // m2/ha
         public int TreesRemoved;           // trees, whole stand
         public double SlashAdded;          // g/m2 summed over cut cells
+        public OldForestStand OldForestBefore;   // null without an OldForestFile
+        public OldForestStand OldForestAfter;
         public Dictionary<string, double> RemovedBySpecies;  // m2/ha
     }
 
@@ -55,7 +58,8 @@ namespace Landis.Library.DensityHarvest
                              "BA_before,TPH_before,QMD_before,SDI_before,RD_before," +
                              "BA_after,TPH_after,QMD_after,SDI_after,RD_after," +
                              "BA_target_removal,BA_removed,Trees_removed,Slash_gm2," +
-                             "BA1_before,TPH1_before,QMD1_before,BA1_after,TPH1_after,QMD1_after,BA_removed_by_species,ResidualSDI,ResidualRD,ForestType,ForestTypeMaxSDI,RDtype_before,RDtype_after");
+                             "BA1_before,TPH1_before,QMD1_before,BA1_after,TPH1_after,QMD1_after,BA_removed_by_species,ResidualSDI,ResidualRD,ForestType,ForestTypeMaxSDI,RDtype_before,RDtype_after," +
+                             "OldForestType,OldForest_before,OldForest_after,OldForestScore_before,OldForestScore_after");
         }
 
         public static void Record(StandHarvestRecord r)
@@ -69,7 +73,7 @@ namespace Landis.Library.DensityHarvest
                 "{7:0.###},{8:0.#},{9:0.##},{10:0.#},{11:0.####}," +
                 "{12:0.###},{13:0.#},{14:0.##},{15:0.#},{16:0.####}," +
                 "{17:0.###},{18:0.###},{19},{20:0.#}," +
-                "{22:0.###},{23:0.#},{24:0.##},{25:0.###},{26:0.#},{27:0.##},{21},{28:0.###},{29:0.####},{30},{31:0.#},{32:0.####},{33:0.####}",
+                "{22:0.###},{23:0.#},{24:0.##},{25:0.###},{26:0.#},{27:0.##},{21},{28:0.###},{29:0.####},{30},{31:0.#},{32:0.####},{33:0.####},{34},{35},{36},{37:0.####},{38:0.####}",
                 r.Time, r.Prescription, r.Stand, r.Hectares, r.Order, r.ResidualTarget, r.SlashFraction,
                 r.Before.BasalArea, r.Before.TreesPerHectare, r.Before.QMD, r.Before.SDI, r.Before.RelativeDensity,
                 r.After.BasalArea, r.After.TreesPerHectare, r.After.QMD, r.After.SDI, r.After.RelativeDensity,
@@ -77,7 +81,12 @@ namespace Landis.Library.DensityHarvest
                 r.Before1in.BasalArea, r.Before1in.TreesPerHectare, r.Before1in.QMD,
                 r.After1in.BasalArea, r.After1in.TreesPerHectare, r.After1in.QMD,
                 r.ResidualSDI, r.ResidualRD, r.ForestType, r.ForestTypeMaxSDI,
-                r.Before.SDI / r.ForestTypeMaxSDI, r.After.SDI / r.ForestTypeMaxSDI));
+                r.Before.SDI / r.ForestTypeMaxSDI, r.After.SDI / r.ForestTypeMaxSDI,
+                r.OldForestBefore != null ? r.OldForestBefore.TypeName : "",
+                r.OldForestBefore != null ? r.OldForestBefore.Class.ToString() : "",
+                r.OldForestAfter != null ? r.OldForestAfter.Class.ToString() : "",
+                r.OldForestBefore != null ? r.OldForestBefore.Score : (double?)null,
+                r.OldForestAfter != null ? r.OldForestAfter.Score : (double?)null));
             writer.Flush();
         }
 

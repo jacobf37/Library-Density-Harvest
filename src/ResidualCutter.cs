@@ -90,6 +90,7 @@ namespace Landis.Library.DensityHarvest
         private string prescriptionName;
         private DensityStats standBefore;
         private DensityStats standBefore1in;
+        private Landis.Library.DensityCohorts.OldForestStand oldForestBefore;
         public const float OneInch = 2.54f;
         private List<KeyValuePair<DensityMetric, double>> residuals;   // for the current stand
         private ForestType forestType;                      // of the current stand before cutting, or null
@@ -216,6 +217,7 @@ namespace Landis.Library.DensityHarvest
             prescriptionName = stand.PrescriptionName;
             standBefore = DensityMetrics.Stand(stand);
             standBefore1in = DensityMetrics.Compute(stand, stand.ActiveArea, OneInch);
+            oldForestBefore = OldForestStands.Of(stand);
             removedBasalArea = 0;
             slashAdded = 0;
             treesRemoved = 0;
@@ -245,6 +247,8 @@ namespace Landis.Library.DensityHarvest
                 After = after,
                 Before1in = standBefore1in,
                 After1in = DensityMetrics.Compute(stand, stand.ActiveArea, OneInch),
+                OldForestBefore = oldForestBefore,
+                OldForestAfter = OldForestStands.Of(stand),
                 TargetRemoval = standBasalAreaTarget / stand.ActiveArea,
                 Removed = removedBasalArea / stand.ActiveArea,
                 TreesRemoved = treesRemoved,

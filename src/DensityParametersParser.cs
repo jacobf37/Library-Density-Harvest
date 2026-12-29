@@ -2,6 +2,7 @@
 // to the Harvest Management library's parser through its hooks.
 
 using Landis.Core;
+using Landis.Library.DensityCohorts;
 using Landis.Library.HarvestManagement;
 using Landis.Library.SiteHarvest;
 using Landis.Library.Succession;
@@ -17,9 +18,13 @@ namespace Landis.Library.DensityHarvest
     /// <code>
     /// Prescription   ThinFromBelow
     ///     StandRanking        BasalArea         &lt;&lt; or RelativeDensity (Stocking), QMD, SDI, TreesPerHectare, or any Base Harvest ranking
+    ///                                           &lt;&lt; or OldForestScore (needs an OldForestFile line)
     ///     MinimumBasalArea    30                &lt;&lt; optional: MinimumBasalArea, MinimumRelativeDensity, MinimumQMD, MaximumQMD, MinimumSDI
     ///     MinimumRule         Any               &lt;&lt; optional: Any (one minimum is enough) or All (default)
     ///     MinimumRemovedBasalArea 2             &lt;&lt; optional: m2/ha the prescription would have to cut, always required (not part of MinimumRule)
+    ///     OldForest           Below             &lt;&lt; optional: Meets or Below, the old forest minimums (needs OldForestFile)
+    ///     MinimumOldForestScore 0.5             &lt;&lt; optional: 0-1 (needs OldForestFile)
+    ///     MaximumOldForestScore 0.8             &lt;&lt; optional: 0-1 (needs OldForestFile)
     ///     MaximumOpening      8.1               &lt;&lt; optional: hectares; skip a stand that would make a larger opening
     ///     OpeningYears        10                &lt;&lt; required with MaximumOpening: cuts younger than this count as open
     ///     SiteSelection       Complete
@@ -55,7 +60,8 @@ namespace Landis.Library.DensityHarvest
         //---------------------------------------------------------------------
 
         /// <summary>
-        /// Reads the optional ForestTypes table, which gives MaxSDI by forest type for the relative
+        /// Reads the optional OldForestFile line (an "Old Forest" file, see the Density Cohort
+        /// library's OldForestInputFile), then the optional ForestTypes table, which gives MaxSDI by forest type for the relative
         /// densities in prescriptions (rankings, minimums and residuals). Nothing else in the model
         /// uses it.
         /// <code>
@@ -70,6 +76,11 @@ namespace Landis.Library.DensityHarvest
         /// </summary>
         protected override void ReadParametersBeforePrescriptions()
         {
+            OldForestStands.Definition = null;
+            InputVar<string> oldForestFile = new InputVar<string>("OldForestFile");
+            if (ReadOptionalVar(oldForestFile))
+                OldForestStands.Definition = OldForestInputFile.Read(oldForestFile.Value.Actual, Model.Core);
+
             ForestTypes.Clear();
             if (AtEndOfInput || CurrentName != "ForestTypes")
                 return;
@@ -134,7 +145,18 @@ namespace Landis.Library.DensityHarvest
             DensityMetric metric;
             if (DensityMetrics.TryParse(name, out metric))
                 return new DensityRank(metric);
+            if (name == "OldForestScore")
+            {
+                CheckOldForestFile(name);
+                return new OldForestRank();
+            }
             return null;
+        }
+
+        private void CheckOldForestFile(string name)
+        {
+            if (OldForestStands.Definition == null)
+                throw new InputValueException(name, "{0} needs an OldForestFile line before the prescriptions", name);
         }
 
         //---------------------------------------------------------------------
@@ -173,6 +195,8 @@ namespace Landis.Library.DensityHarvest
             if (removedRequirement != null)
                 rankingMethod.AddRequirement(removedRequirement);
 
+            ReadOldForestRequirements(rankingMethod);
+
             InputVar<double> opening = new InputVar<double>("MaximumOpening");
             if (ReadOptionalVar(opening))
             {
@@ -185,6 +209,30 @@ namespace Landis.Library.DensityHarvest
                 if (years.Value.Actual < 1)
                     throw new InputValueException(years.Value.String, "OpeningYears must be 1 or more");
                 rankingMethod.AddRequirement(new MaximumOpening(opening.Value.Actual, years.Value.Actual));
+            }
+        }
+
+        private void ReadOldForestRequirements(IStandRankingMethod rankingMethod)
+        {
+            InputVar<string> oldForest = new InputVar<string>("OldForest");
+            if (ReadOptionalVar(oldForest))
+            {
+                CheckOldForestFile(oldForest.Name);
+                if (oldForest.Value.Actual != "Meets" && oldForest.Value.Actual != "Below")
+                    throw new InputValueException(oldForest.Value.String, oldForest.Value.String + " is not an old forest class",
+                                                  new MultiLineText("Valid values: Meets, Below"));
+                rankingMethod.AddRequirement(new OldForestClassRequirement(
+                    oldForest.Value.Actual == "Meets" ? OldForestClass.Meets : OldForestClass.Below));
+            }
+            foreach (string name in new string[] { "MinimumOldForestScore", "MaximumOldForestScore" })
+            {
+                double? limit = ReadNonNegative(name);
+                if (!limit.HasValue)
+                    continue;
+                CheckOldForestFile(name);
+                if (limit.Value > 1)
+                    throw new InputValueException(name, "{0} must be between 0 and 1", name);
+                rankingMethod.AddRequirement(new OldForestScoreRequirement(limit.Value, name == "MinimumOldForestScore"));
             }
         }
 
