@@ -40,21 +40,24 @@ namespace Landis.Library.DensityHarvest
 
     /// <summary>
     /// A stand is eligible only if it meets (OldForest Meets) or is below (OldForest Below) the old
-    /// forest minimums. A stand without an old forest type is neither.
+    /// forest minimums. A stand without an old forest type is neither; OldForest NotMeets takes it
+    /// together with the stands below.
     /// </summary>
     public class OldForestClassRequirement
         : IRequirement
     {
-        public OldForestClass Class { get; private set; }
+        /// <summary>Null for NotMeets.</summary>
+        public OldForestClass? Class { get; private set; }
 
-        public OldForestClassRequirement(OldForestClass oldForestClass)
+        public OldForestClassRequirement(OldForestClass? oldForestClass)
         {
             Class = oldForestClass;
         }
 
         bool IRequirement.MetBy(Stand stand)
         {
-            return OldForestStands.Of(stand).Class == Class;
+            OldForestClass current = OldForestStands.Of(stand).Class;
+            return Class.HasValue ? current == Class.Value : current != OldForestClass.Meets;
         }
     }
 

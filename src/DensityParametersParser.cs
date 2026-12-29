@@ -22,7 +22,7 @@ namespace Landis.Library.DensityHarvest
     ///     MinimumBasalArea    30                &lt;&lt; optional: MinimumBasalArea, MinimumRelativeDensity, MinimumQMD, MaximumQMD, MinimumSDI
     ///     MinimumRule         Any               &lt;&lt; optional: Any (one minimum is enough) or All (default)
     ///     MinimumRemovedBasalArea 2             &lt;&lt; optional: m2/ha the prescription would have to cut, always required (not part of MinimumRule)
-    ///     OldForest           Below             &lt;&lt; optional: Meets or Below, the old forest minimums (needs OldForestFile)
+    ///     OldForest           Below             &lt;&lt; optional: Meets, Below or NotMeets, the old forest minimums (needs OldForestFile)
     ///     MinimumOldForestScore 0.5             &lt;&lt; optional: 0-1 (needs OldForestFile)
     ///     MaximumOldForestScore 0.8             &lt;&lt; optional: 0-1 (needs OldForestFile)
     ///     MaximumOpening      8.1               &lt;&lt; optional: hectares; skip a stand that would make a larger opening
@@ -218,11 +218,11 @@ namespace Landis.Library.DensityHarvest
             if (ReadOptionalVar(oldForest))
             {
                 CheckOldForestFile(oldForest.Name);
-                if (oldForest.Value.Actual != "Meets" && oldForest.Value.Actual != "Below")
+                if (oldForest.Value.Actual != "Meets" && oldForest.Value.Actual != "Below" && oldForest.Value.Actual != "NotMeets")
                     throw new InputValueException(oldForest.Value.String, oldForest.Value.String + " is not an old forest class",
-                                                  new MultiLineText("Valid values: Meets, Below"));
+                                                  new MultiLineText("Valid values: Meets, Below, NotMeets"));
                 rankingMethod.AddRequirement(new OldForestClassRequirement(
-                    oldForest.Value.Actual == "Meets" ? OldForestClass.Meets : OldForestClass.Below));
+                    oldForest.Value.Actual == "Meets" ? OldForestClass.Meets : oldForest.Value.Actual == "Below" ? OldForestClass.Below : (OldForestClass?)null));
             }
             foreach (string name in new string[] { "MinimumOldForestScore", "MaximumOldForestScore" })
             {
